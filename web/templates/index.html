@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RTNIS - Real-Time Network Intelligence System</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <!-- Chart.js for real-time traffic and protocol charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Socket.IO client -->
+  <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.7.2/dist/socket.io.min.js"></script>
+</head>
+<body>
+
+  <!-- Top Navigation / Status Header -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="logo-icon">⚡</div>
+      <div class="brand-text">
+        <h1>RTNIS <span>v1.0</span></h1>
+        <p>Real-Time Network Intelligence & Security System</p>
+      </div>
+    </div>
+    <div class="header-status">
+      <div class="status-pill" id="live-indicator">
+        <span class="pulsing-dot"></span>
+        <span id="socket-status">Connecting...</span>
+      </div>
+      <div class="status-pill mode-badge" id="mode-badge">
+        Mode: <span id="capture-mode">SIMULATED</span>
+      </div>
+      <div class="status-pill primary-badge">
+        Active Route: <strong id="active-route">Detecting...</strong>
+      </div>
+      <div class="status-pill time-pill" id="clock">00:00:00</div>
+    </div>
+  </header>
+
+  <div id="permission-banner" class="permission-banner" style="display: none;">
+    <span class="banner-icon">ℹ️</span>
+    <div class="banner-content">
+      <strong>Live Physical Network Active:</strong> Interface telemetry (wlan0/eno1, bandwidth, latency, stability) is 100% live.
+      <span class="banner-sub">To enable raw packet sniffing, start with: <code>sudo ./venv/bin/python run_phase5.py</code></span>
+    </div>
+  </div>
+
+  <main class="dashboard-container">
+
+    <!-- Section 1: Network Overview Cards -->
+    <section class="overview-grid">
+      <!-- Ethernet Card -->
+      <div class="card adapter-card" id="card-ethernet">
+        <div class="card-header">
+          <span class="icon">🔌</span>
+          <h3>Ethernet</h3>
+          <span class="badge" id="eth-status-badge">DOWN</span>
+        </div>
+        <div class="card-body">
+          <div class="metric-row">
+            <span class="label">Device:</span>
+            <span class="value" id="eth-name">eno1</span>
+          </div>
+          <div class="metric-row">
+            <span class="label">IPv4 Address:</span>
+            <span class="value" id="eth-ip">-</span>
+          </div>
+          <div class="metric-row">
+            <span class="label">Gateway:</span>
+            <span class="value" id="eth-gw">-</span>
+          </div>
+          <div class="metric-row">
+            <span class="label">Health Rating:</span>
+            <span class="rating-badge rating-disconnected" id="eth-health">DISCONNECTED</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Wi-Fi Card -->
+      <div class="card adapter-card" id="card-wifi">
+        <div class="card-header">
+          <span class="icon">📡</span>
+          <h3>Wi-Fi</h3>
+          <span class="badge badge-success" id="wifi-status-badge">UP</span>
+        </div>
+        <div class="card-body">
+          <div class="metric-row">
+            <span class="label">Device:</span>
+            <span class="value" id="wifi-name">wlan0</span>
+          </div>
+          <div class="metric-row">
+            <span class="label">IPv4 Address:</span>
+            <span class="value" id="wifi-ip">10.223.1.72</span>
+          </div>
+          <div class="metric-row">
+            <span class="label">Gateway:</span>
+            <span class="value" id="wifi-gw">10.223.1.199</span>
+          </div>
+          <div class="metric-row">
+            <span class="label">Health Rating:</span>
+            <span class="rating-badge rating-good" id="wifi-health">GOOD</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bandwidth & Throughput Card -->
+      <div class="card metric-card">
+        <div class="card-header">
+          <span class="icon">⚡</span>
+          <h3>Real-Time Throughput</h3>
+          <button class="mini-btn" id="btn-speedtest" title="Run controlled non-saturating download test">Test Speed</button>
+        </div>
+        <div class="card-body throughput-stats">
+          <div class="speed-box download">
+            <span class="arrow">↓</span>
+            <div class="speed-info">
+              <span class="speed-val" id="download-speed">0.00</span>
+              <span class="speed-unit">Mbps</span>
+              <span class="sub-speed" id="download-raw">0 B/s</span>
+            </div>
+          </div>
+          <div class="speed-box upload">
+            <span class="arrow">↑</span>
+            <div class="speed-info">
+              <span class="speed-val" id="upload-speed">0.00</span>
+              <span class="speed-unit">Mbps</span>
+              <span class="sub-speed" id="upload-raw">0 B/s</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quality & Stability Card -->
+      <div class="card metric-card">
+        <div class="card-header">
+          <span class="icon">🎯</span>
+          <h3>Quality & Health</h3>
+          <span class="badge" id="overall-stability">100% Stability</span>
+        </div>
+        <div class="card-body quality-stats">
+          <div class="quality-item">
+            <span class="q-label">RTT Latency</span>
+            <span class="q-val" id="stat-latency">-- ms</span>
+          </div>
+          <div class="quality-item">
+            <span class="q-label">Jitter</span>
+            <span class="q-val" id="stat-jitter">-- ms</span>
+          </div>
+          <div class="quality-item">
+            <span class="q-label">Packet Loss</span>
+            <span class="q-val" id="stat-loss">0.0%</span>
+          </div>
+          <div class="quality-item">
+            <span class="q-label">Packet Drops</span>
+            <span class="q-val" id="stat-drops">0 / 0</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Visual Charts Grid -->
+    <section class="charts-grid">
+      <!-- Live Bandwidth Line Graph -->
+      <div class="card chart-card wide">
+        <div class="card-header">
+          <span class="icon">📈</span>
+          <h3>Live Bandwidth Throughput (Mbps)</h3>
+          <span class="hint">Updates every 1s</span>
+        </div>
+        <div class="card-body chart-wrapper">
+          <canvas id="bandwidthChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Protocol Distribution Donut Chart -->
+      <div class="card chart-card compact">
+        <div class="card-header">
+          <span class="icon">🍰</span>
+          <h3>Protocol Distribution</h3>
+          <span class="hint" id="total-packets-label">0 pkts</span>
+        </div>
+        <div class="card-body chart-wrapper">
+          <canvas id="protocolChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Security Monitoring & Live Alerts -->
+    <section class="security-section">
+      <div class="card full-width">
+        <div class="card-header security-header">
+          <div class="sec-title">
+            <span class="icon">🛡️</span>
+            <h3>Security Monitoring & Anomaly Detection</h3>
+          </div>
+          <!-- Severity Summary Counters -->
+          <div class="severity-pills">
+            <span class="pill pill-high">HIGH: <strong id="cnt-high">0</strong></span>
+            <span class="pill pill-medium">MEDIUM: <strong id="cnt-med">0</strong></span>
+            <span class="pill pill-low">LOW: <strong id="cnt-low">0</strong></span>
+            <span class="pill pill-total">TOTAL: <strong id="cnt-total">0</strong></span>
+          </div>
+          <!-- Controlled Anomaly Test Triggers -->
+          <div class="anomaly-controls">
+            <span class="ctrl-label">Inject Test Anomaly:</span>
+            <button class="btn-anomaly btn-danger" onclick="injectAnomaly('syn_scan')">TCP Port Scan</button>
+            <button class="btn-anomaly btn-danger" onclick="injectAnomaly('watchlist')">Watchlist IP</button>
+            <button class="btn-anomaly btn-warning" onclick="injectAnomaly('dns_flood')">DNS Query Surge</button>
+          </div>
+        </div>
+
+        <!-- Alert Feed Container -->
+        <div class="card-body">
+          <div class="alert-feed" id="alertFeed">
+            <div class="empty-alerts" id="emptyAlertsMsg">
+              <span>✓ No security anomalies detected. Monitoring connection traffic...</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Live Traffic Flows Table -->
+    <section class="flows-section">
+      <div class="card full-width">
+        <div class="card-header">
+          <span class="icon">🔄</span>
+          <h3>Observed Network Flows & Sessions</h3>
+          <span class="hint">5-Tuple Canonical Conversations</span>
+        </div>
+        <div class="card-body table-responsive">
+          <table class="data-table" id="flowsTable">
+            <thead>
+              <tr>
+                <th>Protocol</th>
+                <th>Endpoints (Source ↔ Destination)</th>
+                <th>State</th>
+                <th>Volume</th>
+                <th>Duration</th>
+                <th>Observable Metadata (SNI / DNS / Flags)</th>
+              </tr>
+            </thead>
+            <tbody id="flowsTableBody">
+              <tr>
+                <td colspan="6" class="text-center text-muted">Awaiting traffic flows...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Network Failover & Connection Quality (Phase 6 Ready) -->
+    <section class="failover-section">
+      <div class="card full-width">
+        <div class="card-header">
+          <span class="icon">🔀</span>
+          <h3>Network Failover & Recovery (Phase 6 Preview)</h3>
+          <span class="badge badge-disabled" id="failover-policy-badge">Auto-Switch: Disabled</span>
+        </div>
+        <div class="card-body failover-grid">
+          <div class="failover-info">
+            <p><strong>Primary Interface:</strong> <span id="failover-primary">wlan0 (Wi-Fi)</span></p>
+            <p><strong>Alternative Interface:</strong> <span id="failover-alternative">eno1 (Ethernet) - Disconnected</span></p>
+            <p><strong>Failover Policy:</strong> Requires verified pre-flight ping checks and manual user authorization.</p>
+          </div>
+          <div class="failover-actions">
+            <button class="btn-secondary" id="btn-toggle-failover" onclick="toggleFailover()">Toggle Auto-Failover</button>
+            <button class="btn-secondary" onclick="checkAlternativeHealth()">Probe Alternative Connection</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Notification Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <footer class="app-footer">
+    <p>Real-Time Network Intelligence System (RTNIS) • Built with Python, Scapy, Flask-SocketIO, & Chart.js</p>
+  </footer>
+
+  <script src="/static/js/dashboard.js"></script>
+</body>
+</html>
